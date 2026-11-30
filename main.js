@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, ipcMain, Notification } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, Notification, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -87,6 +87,35 @@ function createWindow() {
 
 app.whenReady().then(() => {
     createWindow();
+
+    // Скачивания ведёт система: файл сразу в «Загрузки», о завершении —
+    // нативное уведомление (у Electron нет менеджера загрузок); страница
+    // скачивает обычной ссылкой с атрибутом download
+    session.defaultSession.on('will-download', (event, item) => {
+
+        // Сохраняем в системную папку «Загрузки»; при совпадении имени
+        // добавляем метку времени, чтобы не затирать старый файл
+        const downloadsDir = app.getPath('downloads');
+        let savePath = path.join(downloadsDir, item.getFilename());
+        if (fs.existsSync(savePath)) {
+            const ext = path.extname(savePath);
+            const base = path.basename(savePath, ext);
+            savePath = path.join(downloadsDir, `${base} (${Date.now()})${ext}`);
+        }
+        item.setSavePath(savePath);
+
+        // Завершение: уведомление с переходом к файлу
+        item.once('done', (state) => {
+            if (state !== 'completed' || !Notification.isSupported()) return;
+            const notification = new Notification({
+                title: item.getFilename(),
+                body: 'Файл сохранён в «Загрузки»'
+            });
+            notification.on('click', () => shell.showItemInFolder(savePath));
+            notification.show();
+        });
+
+    });
 
     app.on('activate', () => {
         if (BrowserWindow.getAllWindows().length === 0) createWindow();
